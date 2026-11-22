@@ -17,7 +17,7 @@ export function OrderCard({order,canWrite}:{order:Order;canWrite:boolean}) {
    {!canWrite&&<StatusBadge status={status}/>}
   </header>
   <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-4 text-sm">
-   <div className="min-w-0"><dt className="text-xs text-stone-500">Khách hàng</dt><dd className="mt-1 break-words font-medium">{order.customer_name}</dd><dd className="mt-1 break-all text-xs text-stone-600">{order.phone||"Chưa có SĐT"}</dd></div>
+   <div className="min-w-0"><dt className="text-xs text-stone-500">Khách hàng</dt><dd className="mt-1 break-words font-medium">{order.customer_name}</dd><dd className="mt-1 break-all text-xs text-stone-600">{order.phone||"Chưa có SĐT"}</dd>{order.buyer_link&&<dd className="mt-1"><a href={order.buyer_link} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-primary underline">Mở link</a></dd>}</div>
    <div className="min-w-0"><dt className="text-xs text-stone-500">Nền tảng</dt><dd className="mt-1 break-words">{order.sales_platform==="tiktok"?"TikTok":order.sales_platform==="instagram"?"Instagram":"—"}</dd></div>
    <div><dt className="text-xs text-stone-500">Ngày trả đơn</dt><dd className={`mt-1 text-sm ${order.due_on?"font-bold text-amber-800":"text-stone-600"}`}>{order.due_on?formatDate(order.due_on+"T12:00:00+07:00"):"Chưa hẹn"}</dd></div>
    <div><dt className="text-xs text-stone-500">Đã trả</dt><dd className="mt-1">{formatVnd(order.paid_vnd)}</dd></div>

@@ -12,7 +12,7 @@ export function OrderRow({order:o,canWrite}:{order:Order;canWrite:boolean}){
  const saving=displayStatus!==o.status;
  const tone=statusPresentation[displayStatus]??statusPresentation.preparing;
  return <tr aria-busy={saving} className={"border-t border-stone-100 align-top transition-colors "+tone.row}>
- <td className="px-2 py-3"><p className="max-w-48 break-words font-medium">{o.customer_name}</p><p className="mt-2 text-xs text-stone-500">{o.phone||"Chưa có SĐT"}</p></td>
+ <td className="px-2 py-3"><p className="max-w-48 break-words font-medium">{o.customer_name}</p><p className="mt-2 text-xs text-stone-500">{o.phone||"Chưa có SĐT"}</p>{o.buyer_link&&<a href={o.buyer_link} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs font-medium text-primary underline">Mở link</a>}</td>
  <td className="min-w-0 px-2 py-3 text-xs"><OrderItemsSummary items={o.order_items}/></td>
  <td className="px-2 py-3 text-center"><p>{o.sales_platform==="tiktok"?"TikTok":o.sales_platform==="instagram"?"Instagram":"—"}</p>{o.due_on?<p className="mt-2 text-xs font-bold text-amber-800">{formatDate(o.due_on+"T12:00:00+07:00")}</p>:<p className="mt-2 text-xs text-stone-500">Chưa hẹn</p>}</td>
  <td className="px-2 py-3 text-center">{o.notes?<p className="break-words text-xs font-semibold leading-relaxed text-amber-800">{o.notes}</p>:<span className="text-stone-400">—</span>}</td>
