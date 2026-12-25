@@ -14,7 +14,8 @@ export async function login(_:ActionState,form:FormData):Promise<ActionState> {
  const {data,error}=await client.auth.signInWithPassword(parsed.data);
  if(error||!data.user) return {error:"Không thể đăng nhập. Kiểm tra email, mật khẩu hoặc thử lại sau."};
  const {data:profile,error:profileError}=await client.from("profiles").select("active").eq("id",data.user.id).maybeSingle();
- if(profileError||!profile?.active) {await client.auth.signOut();return {error:"Tài khoản chưa được cấp quyền hoặc đã bị khóa. Vui lòng liên hệ chủ shop."};}
+ if(profileError) {await client.auth.signOut();return {error:`Không thể kiểm tra quyền tài khoản (mã ${profileError.code}). Vui lòng báo chủ shop.`};}
+ if(!profile?.active) {await client.auth.signOut();return {error:"Tài khoản chưa được cấp quyền hoặc đã bị khóa. Vui lòng liên hệ chủ shop."};}
  redirect("/");
 }
 export async function logout() {

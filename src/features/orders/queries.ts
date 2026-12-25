@@ -16,19 +16,20 @@ export async function hasOrderMetadata(){
 }
 export async function listOrders(f:Filters){
  await requirePermission("orders.read");
- if(f.error)return {orders:[] as Order[],count:0,needsMigration:false};
+ if(f.error)return {orders:[] as Order[],hasNext:false,needsMigration:false};
  const client=await createClient();
  const itemSelection=f.order_type==="all"?"order_items(product_name,variant,quantity)":"order_items(product_name,variant,quantity),matching_items:order_items!inner(product_type)";
- let query=client.from("orders").select("*,order_type,sales_platform,buyer_link,"+itemSelection,{count:"exact"});
+ let query=client.from("orders").select("*,order_type,sales_platform,buyer_link,"+itemSelection);
  if(f.order_type!=="all")query=query.eq("matching_items.product_type",f.order_type);
  if(f.sales_platform)query=query.eq("sales_platform",f.sales_platform);
  if(f.q)query=query.ilike("search_text","%"+f.q.replace(/[\\%_]/g,"\\$&")+"%");
  if(f.status)query=query.eq("status",f.status);
  if(f.start)query=query.gte(f.dateField,f.start);
  if(f.end)query=query.lt(f.dateField,f.end);
- const {data,error,count}=await query.order(f.sort==="newest"?"ordered_on":"due_on",{ascending:f.sort==="due_asc",nullsFirst:false}).order("created_at",{ascending:false}).order("id").range((f.page-1)*20,f.page*20-1);
- if(error){if(schemaErrors.has(error.code))return {orders:[] as Order[],count:0,needsMigration:true};throw new Error("Không thể tải đơn hàng.");}
- return {orders:(data??[]) as unknown as Order[],count:count??0,needsMigration:false};
+ const {data,error}=await query.order(f.sort==="newest"?"ordered_on":"due_on",{ascending:f.sort==="due_asc",nullsFirst:false}).order("created_at",{ascending:false}).order("id").range((f.page-1)*20,f.page*20);
+ if(error){if(schemaErrors.has(error.code))return {orders:[] as Order[],hasNext:false,needsMigration:true};throw new Error("Không thể tải đơn hàng.");}
+ const rows=(data??[]) as unknown as Order[];
+ return {orders:rows.slice(0,20),hasNext:rows.length>20,needsMigration:false};
 }
 export async function getOrder(id:string){
  await requirePermission("orders.read");if(!z.uuid().safeParse(id).success)notFound();
