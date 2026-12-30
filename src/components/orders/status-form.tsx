@@ -13,6 +13,7 @@ export function StatusForm({id,version,status,onOptimisticStatus,totalVnd,paidVn
  const formId=useId();
  const triggerRef=useRef<HTMLButtonElement>(null);
  const menuRef=useRef<HTMLDivElement>(null);
+ const submittingRef=useRef(false);
  const [open,setOpen]=useState(false);
  const [position,setPosition]=useState<Position|null>(null);
  const [selection,setSelection]=useState<{id:string;version:number;value:OrderStatus}>({id,version,value:status});
@@ -23,9 +24,14 @@ export function StatusForm({id,version,status,onOptimisticStatus,totalVnd,paidVn
   return result;
  },{} as OrderActionState);
  const [fullPaymentState,fullPaymentAction,fullPaymentPending]=useActionState(markOrderFullyPaid,{} as OrderActionState);
- const latestOrder=state.latestOrder?.id===id?state.latestOrder:null;
+ useEffect(()=>{if(!pending&&!fullPaymentPending)submittingRef.current=false;},[pending,fullPaymentPending]);
+ const statusOrder=state.latestOrder?.id===id?state.latestOrder:null;
+ const paymentOrder=fullPaymentState.latestOrder?.id===id?fullPaymentState.latestOrder:null;
+ const latestOrder=statusOrder&&paymentOrder?(statusOrder.version>=paymentOrder.version?statusOrder:paymentOrder):statusOrder??paymentOrder;
  const displayedStatus=latestOrder?.status??status;
  const displayedVersion=latestOrder?.version??version;
+ const displayedPaidVnd=latestOrder?.paidVnd??paidVnd;
+ const displayedTotalVnd=latestOrder?.totalVnd??totalVnd;
  const selected=selection.id===id&&selection.version===displayedVersion?selection.value:displayedStatus;
  const setSelected=(value:OrderStatus)=>setSelection({id,version:displayedVersion,value});
 
@@ -89,27 +95,27 @@ export function StatusForm({id,version,status,onOptimisticStatus,totalVnd,paidVn
  };
  if(displayedStatus==="cancelled")return <div><StatusBadge status={displayedStatus}/>{state.error&&<p role="alert" className="mt-2 text-xs leading-5 text-red-800">{state.error}</p>}</div>;
  return <>
-  <form id={formId} action={action} aria-busy={pending||fullPaymentPending} className="block w-full min-w-0 max-w-full space-y-2" onSubmit={()=>setOpen(false)}>
+  <form id={formId} action={action} aria-busy={pending||fullPaymentPending} className="block w-full min-w-0 max-w-full space-y-2" onSubmit={event=>{if(submittingRef.current){event.preventDefault();return;}submittingRef.current=true;setOpen(false);}}>
    <input type="hidden" name="id" value={id}/><input type="hidden" name="version" value={displayedVersion}/><input type="hidden" name="status" value={selected}/>
-   <button ref={triggerRef} type="button" aria-haspopup="true" aria-expanded={open} aria-controls={open?`${formId}-menu`:undefined} onClick={toggle} disabled={pending} className="block max-w-full rounded-full text-left focus-visible:outline-2 focus-visible:outline-primary">
+   <button ref={triggerRef} type="button" aria-haspopup="true" aria-expanded={open} aria-controls={open?`${formId}-menu`:undefined} onClick={toggle} disabled={pending||fullPaymentPending} className="block max-w-full rounded-full text-left focus-visible:outline-2 focus-visible:outline-primary">
     <StatusBadge status={displayedStatus}/>
    </button>
    {selected!==displayedStatus&&<>
-    <label className="block min-w-0 text-xs">{selected==="cancelled"?"Lý do hủy (bắt buộc)":"Ghi chú thay đổi"}<input name="reason" className="field mt-1 w-full min-w-0 max-w-full" disabled={pending} required={selected==="cancelled"} minLength={selected==="cancelled"?3:0} maxLength={1000}/></label>
-    {selected==="cancelled"&&<label className="flex min-w-0 gap-2 text-xs leading-5"><input type="checkbox" name="confirmed" required disabled={pending}/>Tôi xác nhận hủy đơn; không tự hoàn tiền.</label>}
-    {selected==="cancelled"&&<Button type="button" variant="outline" size="sm" className="w-full min-w-0 max-w-full whitespace-normal" disabled={pending} onClick={()=>setSelected(status)}>Bỏ hủy</Button>}
+    <label className="block min-w-0 text-xs">{selected==="cancelled"?"Lý do hủy (bắt buộc)":"Ghi chú thay đổi"}<input name="reason" className="field mt-1 w-full min-w-0 max-w-full" disabled={pending||fullPaymentPending} required={selected==="cancelled"} minLength={selected==="cancelled"?3:0} maxLength={1000}/></label>
+    {selected==="cancelled"&&<label className="flex min-w-0 gap-2 text-xs leading-5"><input type="checkbox" name="confirmed" required disabled={pending||fullPaymentPending}/>Tôi xác nhận hủy đơn; không tự hoàn tiền.</label>}
+    {selected==="cancelled"&&<Button type="button" variant="outline" size="sm" className="w-full min-w-0 max-w-full whitespace-normal" disabled={pending||fullPaymentPending} onClick={()=>setSelected(displayedStatus)}>Bỏ hủy</Button>}
     <Button size="sm" className="w-full min-w-0 max-w-full whitespace-normal" disabled={pending||fullPaymentPending}>{pending?"Đang lưu…":selected==="cancelled"?"Xác nhận hủy":"Lưu trạng thái"}</Button>
    </>}
    {pending&&<p role="status" className="text-xs text-stone-600">Đang lưu vào hệ thống…</p>}
    {state.error&&<p role="alert" className="text-xs leading-5 text-red-800">{state.error}</p>}
    {!pending&&state.success&&<p role="status" className="text-xs text-green-800">{state.success}</p>}
-   {showFullPaymentAction&&totalVnd!==undefined&&paidVnd!==undefined&&paidVnd<totalVnd&&<div className="space-y-1"><Button type="submit" size="sm" variant="outline" className="min-h-7 rounded-md px-2 py-1 text-xs" formAction={fullPaymentAction} disabled={fullPaymentPending} onClick={event=>{if(!window.confirm(`Xác nhận đã nhận đủ ${formatVnd(totalVnd)}? Khoản đã thanh toán và tiền cọc sẽ được cập nhật bằng tổng đơn.`))event.preventDefault();}}>{fullPaymentPending?"Đang lưu…":"Đã nhận đủ tiền"}</Button>{fullPaymentState.error&&<p role="alert" className="text-xs text-red-800">{fullPaymentState.error}</p>}{fullPaymentState.success&&<p role="status" className="text-xs text-green-800">{fullPaymentState.success}</p>}</div>}
+   {showFullPaymentAction&&displayedTotalVnd!==undefined&&displayedPaidVnd!==undefined&&displayedPaidVnd<displayedTotalVnd&&<div className="space-y-1"><Button type="submit" size="sm" variant="outline" className="min-h-7 rounded-md px-2 py-1 text-xs" formAction={fullPaymentAction} disabled={pending||fullPaymentPending} onClick={event=>{if(!window.confirm(`Xác nhận đã nhận đủ ${formatVnd(displayedTotalVnd)}? Khoản đã thanh toán và tiền cọc sẽ được cập nhật bằng tổng đơn.`))event.preventDefault();}}>{fullPaymentPending?"Đang lưu…":"Đã nhận đủ tiền"}</Button>{fullPaymentState.error&&<p role="alert" className="text-xs text-red-800">{fullPaymentState.error}</p>}{fullPaymentState.success&&<p role="status" className="text-xs text-green-800">{fullPaymentState.success}</p>}</div>}
   </form>
   {open&&typeof document!=="undefined"&&createPortal(
    <div ref={menuRef} id={`${formId}-menu`} role="group" aria-label="Thay đổi trạng thái đơn hàng" className="fixed z-[100] overflow-y-auto rounded-xl border border-stone-200 bg-white p-2 shadow-xl" style={{left:position?.left??0,top:position?.top??0,width:position?.width??288,maxHeight:position?.maxHeight??"calc(100dvh - 1rem)",visibility:position?"visible":"hidden"}}>
-    {statuses.map(option=><button key={option} type="button" disabled={pending||option===displayedStatus} onClick={()=>{setSelected(option);setOpen(false);}} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none disabled:cursor-default disabled:font-semibold disabled:text-stone-500">{statusLabels[option]}</button>)}
+    {statuses.map(option=><button key={option} type="button" disabled={pending||fullPaymentPending||option===displayedStatus} onClick={()=>{setSelected(option);setOpen(false);}} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none disabled:cursor-default disabled:font-semibold disabled:text-stone-500">{statusLabels[option]}</button>)}
     <div className="my-1 border-t border-stone-100"/>
-    <button type="button" disabled={pending} onClick={()=>{setSelected("cancelled");setOpen(false);}} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-red-800 hover:bg-red-50 focus-visible:bg-red-50 focus-visible:outline-none">Hủy đơn</button>
+    <button type="button" disabled={pending||fullPaymentPending} onClick={()=>{setSelected("cancelled");setOpen(false);}} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-red-800 hover:bg-red-50 focus-visible:bg-red-50 focus-visible:outline-none">Hủy đơn</button>
    </div>,document.body
   )}
  </>;

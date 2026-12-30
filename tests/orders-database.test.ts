@@ -30,6 +30,8 @@ test("orders: atomic writes, exact totals, RLS, history, versioning and cancella
  await db.exec("reset role");
  for(const file of ["202610310002_orders.sql","202610310003_incomplete_orders.sql","202610310004_order_default_preparing.sql","202610310005_order_three_stages.sql"]){const sql=await readFile(new URL("../supabase/migrations/"+file,import.meta.url),"utf8");await db.exec(file==="202610310002_orders.sql"?prepareOrdersMigration(sql):sql);}
  await db.exec(await readFile(new URL("../supabase/migrations/202612300002_order_status_conflict_result.sql",import.meta.url),"utf8"));
+ await db.exec(`create function public.update_completed_order_payment(target_id uuid,expected_version integer,actual_paid_vnd numeric) returns void language plpgsql as $$ begin return; end $$; create function public.mark_order_fully_paid(target_id uuid,expected_version integer) returns void language plpgsql as $$ begin return; end $$;`);
+ await db.exec(await readFile(new URL("../supabase/migrations/202612300003_payment_order_conflict_results.sql",import.meta.url),"utf8"));
  await db.exec("set role authenticated");await actor(owner);assert.equal(await save(payload),id);
  assert.ok((await db.query<{order_code:string}>("select order_code from public.orders where id=$1",[id])).rows[0].order_code.endsWith("00000900"));
  assert.equal((await db.query<{status:string}>("select status from public.orders where id=$1",[id])).rows[0].status,"preparing");
@@ -80,6 +82,30 @@ test("orders: atomic writes, exact totals, RLS, history, versioning and cancella
  assert.equal(Number(order.remaining_vnd),330000);
  assert.equal((await db.query("select * from public.order_revisions where order_id=$1",[id])).rows.length,2);
  const incomplete=await save({...payload,request_id:randomUUID(),ordered_on:null,phone:"",address:""});assert.ok(incomplete);
+ const paymentOrder=await save({...payload,request_id:randomUUID(),customer_name:"Thanh toán xung đột"});
+ const paidRace=await Promise.all([
+  db.query<{result:{changed:boolean;conflict:boolean;version:number;status:string;paid_vnd:number;total_vnd:number}}>("select public.change_order_status($1,1,'producing','Bắt đầu làm') as result",[paymentOrder]),
+  db.query<{result:{changed:boolean;conflict:boolean;version:number;status:string;paid_vnd:number;total_vnd:number}}>("select public.mark_order_fully_paid($1,1) as result",[paymentOrder])
+ ]);
+ const paidRaceResults=paidRace.map(result=>result.rows[0].result);
+ assert.equal(paidRaceResults.filter(result=>result.changed).length,1);
+ assert.equal(paidRaceResults.filter(result=>result.conflict).length,1);
+ const paidRaceConflict=paidRaceResults.find(result=>result.conflict)!;
+ const paidRaceWinner=paidRaceResults.find(result=>result.changed)!;
+ assert.equal(paidRaceConflict.version,paidRaceWinner.version);
+ assert.equal(paidRaceConflict.status,paidRaceWinner.status);
+ const completedPaymentOrder=await save({...payload,request_id:randomUUID(),customer_name:"Cập nhật thanh toán"});
+ await db.query("select public.change_order_status($1,1,'completed','Hoàn thành')",[completedPaymentOrder]);
+ const paymentChanged=await db.query<{result:{changed:boolean;conflict:boolean;version:number;paid_vnd:number}}>("select public.update_completed_order_payment($1,2,150000) as result",[completedPaymentOrder]);
+ assert.equal(paymentChanged.rows[0].result.changed,true);assert.equal(paymentChanged.rows[0].result.version,3);
+ const paymentDuplicate=await db.query<{result:{changed:boolean;conflict:boolean;version:number;paid_vnd:number}}>("select public.update_completed_order_payment($1,2,150000) as result",[completedPaymentOrder]);
+ assert.deepEqual(paymentDuplicate.rows[0].result,{changed:false,conflict:false,version:3,status:"completed",paid_vnd:150000,total_vnd:530000});
+ const paymentConflict=await db.query<{result:{changed:boolean;conflict:boolean;version:number;paid_vnd:number}}>("select public.update_completed_order_payment($1,2,160000) as result",[completedPaymentOrder]);
+ assert.equal(paymentConflict.rows[0].result.conflict,true);assert.equal(paymentConflict.rows[0].result.paid_vnd,150000);
+ const fullPayment=await db.query<{result:{changed:boolean;conflict:boolean;version:number;paid_vnd:number;total_vnd:number}}>("select public.mark_order_fully_paid($1,3) as result",[completedPaymentOrder]);
+ assert.equal(fullPayment.rows[0].result.changed,true);assert.equal(fullPayment.rows[0].result.paid_vnd,530000);
+ const fullPaymentDuplicate=await db.query<{result:{changed:boolean;conflict:boolean;version:number}}>("select public.mark_order_fully_paid($1,3) as result",[completedPaymentOrder]);
+ assert.deepEqual(fullPaymentDuplicate.rows[0].result,{changed:false,conflict:false,version:4,status:"completed",paid_vnd:530000,total_vnd:530000});
  await db.exec("reset role;set role anon");
  await assert.rejects(db.query("select * from public.orders"));
  }finally{await db.close();}
