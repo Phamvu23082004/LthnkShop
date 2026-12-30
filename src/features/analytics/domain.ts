@@ -1,6 +1,6 @@
 import { z } from "zod";
 const integer=z.string().regex(/^\d+$/);
-const moneyFields={order_value:integer,received:integer,deposits:integer,outstanding:integer};
+const moneyFields={order_value:integer,shipping:integer,received:integer,deposits:integer,outstanding:integer};
 export const reportSchema=z.object({
  summary:z.object({...moneyFields,orders:integer,processing:integer,completed:integer,cancelled:integer,completed_value:integer,cancelled_received:integer,undated:integer}),
  monthly:z.array(z.object({month:z.string().regex(/^\d{4}-\d{2}$/),...moneyFields})),
