@@ -70,5 +70,5 @@ export async function changeStatus(_:OrderActionState,form:FormData):Promise<Ord
  // The legacy RPC returns void; accepting null keeps app and database deploys reversible.
  if(data!==null&&typeof data!=="object")return {error:"Không đọc được kết quả cập nhật trạng thái. Hãy kiểm tra lại đơn hàng."};
  revalidatePath("/orders");revalidatePath("/orders/"+input.data.id);
- return {success:"Đã cập nhật trạng thái."};
+ return {};
 }
