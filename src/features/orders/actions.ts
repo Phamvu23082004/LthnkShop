@@ -6,9 +6,11 @@ import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
 import { completedPaymentSchema,orderSchema,statusSchema } from "./schema";
-export type OrderActionState={error?:string;success?:string};
+import type { OrderStatus } from "./domain";
+export type OrderActionState={error?:string;success?:string;conflict?:boolean;latestOrder?:{id:string;version:number;status:OrderStatus}};
 function rpcError(code?:string){
  if(code==="40001")return "Đơn đã được thay đổi ở nơi khác. Tải lại trang trước khi lưu.";
+ if(code==="57P01")return "Kết nối cơ sở dữ liệu vừa bị ngắt. Hãy kiểm tra trạng thái đơn hàng trước khi thao tác lại.";
  if(code==="42501")return "Bạn không còn quyền thay đổi đơn hàng.";
  if(code==="23514")return "Dữ liệu tiền không hợp lệ hoặc đơn đã hủy, không thể thực hiện thay đổi.";
  if(code==="PGRST202"||code==="PGRST205")return "Database chưa có chức năng đơn hàng. Cần chạy migration 202610310002_orders.sql.";
@@ -52,12 +54,21 @@ export async function markOrderFullyPaid(_:OrderActionState,form:FormData):Promi
  revalidatePath("/orders");revalidatePath("/orders/"+id);
  return {success:"Đã cập nhật trạng thái nhận đủ tiền."};
 }
+async function orderStatusConflict(client:Awaited<ReturnType<typeof mutationClient>>,id:string):Promise<OrderActionState>{
+ const {data:current,error:readError}=await client.from("orders").select("id,version,status").eq("id",id).maybeSingle().retry(false);
+ if(readError||!current)return {error:"Không đồng bộ được đơn hàng vừa thay đổi. Hãy tải lại dữ liệu đơn trước khi thao tác tiếp.",conflict:true};
+ revalidatePath("/orders");revalidatePath("/orders/"+id);
+ return {error:"Đơn hàng vừa được cập nhật ở một tab khác. Dữ liệu đã được đồng bộ lại, vui lòng kiểm tra trạng thái mới nhất.",conflict:true,latestOrder:{id:current.id,version:current.version,status:current.status as OrderStatus}};
+}
 export async function changeStatus(_:OrderActionState,form:FormData):Promise<OrderActionState>{
  const client=await mutationClient();
  const input=statusSchema.safeParse({id:form.get("id"),version:Number(form.get("version")),status:form.get("status"),reason:form.get("reason")||"",confirmed:form.get("confirmed")==="on"});
  if(!input.success)return {error:input.error.issues[0]?.message||"Trạng thái không hợp lệ."};
- const {error}=await client.rpc("change_order_status",{target_id:input.data.id,expected_version:input.data.version,next_status:input.data.status,change_reason:input.data.reason});
- if(error)return {error:rpcError(error.code)};
+ const {data,error}=await client.rpc("change_order_status",{target_id:input.data.id,expected_version:input.data.version,next_status:input.data.status,change_reason:input.data.reason}).retry(false);
+ if(error)return error.code==="40001"?orderStatusConflict(client,input.data.id):{error:rpcError(error.code)};
+ if(data&&typeof data==="object"&&data.conflict===true)return orderStatusConflict(client,input.data.id);
+ // The legacy RPC returns void; accepting null keeps app and database deploys reversible.
+ if(data!==null&&typeof data!=="object")return {error:"Không đọc được kết quả cập nhật trạng thái. Hãy kiểm tra lại đơn hàng."};
  revalidatePath("/orders");revalidatePath("/orders/"+input.data.id);
  return {success:"Đã cập nhật trạng thái."};
 }

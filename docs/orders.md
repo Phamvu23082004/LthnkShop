@@ -1,6 +1,7 @@
 # Quản lý đơn hàng
 ## Cài đặt
 Chạy migration mới supabase/migrations/202610310002_orders.sql trong Supabase SQL Editor sau migration tài khoản 202610310001. Không chạy lại migration tài khoản. Chưa tự áp dụng lên Supabase Cloud.
+Để xử lý cập nhật trạng thái đồng thời, chạy thêm `supabase/migrations/202612300002_order_status_conflict_result.sql` sau các migration đã có. Migration này giữ khóa hàng và kiểm tra version, nhưng trả conflict/idempotent result thay vì phát sinh `40001` cho stale request. Không tự áp dụng migration lên cloud.
 Migration thêm orders, order_items, order_status_history, order_revisions và hai RPC save_order/change_order_status; mở rộng danh sách capability cho manage_account. Bảng và RPC đều kiểm tra quyền. Chủ shop có toàn bộ quyền; nhân viên cần orders.read để xem, và cả orders.read + orders.write để tạo/sửa/hủy/cập nhật trạng thái. Cấp trong trang Tài khoản.
 Nếu chưa migration, danh sách hiển thị hướng dẫn thay vì dữ liệu giả.
 

@@ -29,6 +29,7 @@ test("orders: atomic writes, exact totals, RLS, history, versioning and cancella
  const id=await save(payload);assert.equal(await save(payload),id);
  await db.exec("reset role");
  for(const file of ["202610310002_orders.sql","202610310003_incomplete_orders.sql","202610310004_order_default_preparing.sql","202610310005_order_three_stages.sql"]){const sql=await readFile(new URL("../supabase/migrations/"+file,import.meta.url),"utf8");await db.exec(file==="202610310002_orders.sql"?prepareOrdersMigration(sql):sql);}
+ await db.exec(await readFile(new URL("../supabase/migrations/202612300002_order_status_conflict_result.sql",import.meta.url),"utf8"));
  await db.exec("set role authenticated");await actor(owner);assert.equal(await save(payload),id);
  assert.ok((await db.query<{order_code:string}>("select order_code from public.orders where id=$1",[id])).rows[0].order_code.endsWith("00000900"));
  assert.equal((await db.query<{status:string}>("select status from public.orders where id=$1",[id])).rows[0].status,"preparing");
@@ -44,7 +45,18 @@ test("orders: atomic writes, exact totals, RLS, history, versioning and cancella
  assert.equal((await db.query("select * from public.order_items where order_id=$1",[id])).rows.length,2);
  await save({...payload,customer_name:"Khách đổi tên"},id,1);
  await assert.rejects(save(payload,id,1));
- await db.query("select public.change_order_status($1,2,'producing','Bắt đầu sản xuất')",[id]);
+ const competing=await Promise.all([
+  db.query<{result:{changed:boolean;conflict:boolean;version:number;status:string}}>("select public.change_order_status($1,2,'producing','Bắt đầu sản xuất') as result",[id]),
+  db.query<{result:{changed:boolean;conflict:boolean;version:number;status:string}}>("select public.change_order_status($1,2,'completed','Hoàn thành') as result",[id])
+ ]);
+ const competingResults=competing.map(result=>result.rows[0].result);
+ assert.equal(competingResults.filter(result=>result.changed).length,1);
+ assert.equal(competingResults.filter(result=>result.conflict).length,1);
+ const committed=competingResults.find(result=>result.changed)!;
+ const conflict=competingResults.find(result=>result.conflict)!;
+ assert.equal(conflict.version,committed.version);assert.equal(conflict.status,committed.status);
+ const duplicate=await db.query<{result:{changed:boolean;conflict:boolean;version:number;status:string}}>("select public.change_order_status($1,2,$2,'Lặp lại') as result",[id,committed.status]);
+ assert.deepEqual(duplicate.rows[0].result,{changed:false,conflict:false,version:3,status:committed.status});
  assert.equal((await db.query("select * from public.order_status_history where order_id=$1",[id])).rows.length,2);
  await assert.rejects(db.query("update public.orders set status='completed' where id=$1",[id]));
  await db.query("select public.manage_account($1,'Nhân viên','staff',true,array['orders.read'])",[staff]);

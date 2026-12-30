@@ -15,12 +15,19 @@ export function StatusForm({id,version,status,onOptimisticStatus,totalVnd,paidVn
  const menuRef=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false);
  const [position,setPosition]=useState<Position|null>(null);
- const [selected,setSelected]=useState<OrderStatus>(status);
+ const [selection,setSelection]=useState<{id:string;version:number;value:OrderStatus}>({id,version,value:status});
  const [state,action,pending]=useActionState(async(previous:OrderActionState,form:FormData)=>{
   onOptimisticStatus?.(form.get("status") as OrderStatus);
-  return changeStatus(previous,form);
+  const result=await changeStatus(previous,form);
+  if(result.latestOrder?.id===id)onOptimisticStatus?.(result.latestOrder.status);
+  return result;
  },{} as OrderActionState);
  const [fullPaymentState,fullPaymentAction,fullPaymentPending]=useActionState(markOrderFullyPaid,{} as OrderActionState);
+ const latestOrder=state.latestOrder?.id===id?state.latestOrder:null;
+ const displayedStatus=latestOrder?.status??status;
+ const displayedVersion=latestOrder?.version??version;
+ const selected=selection.id===id&&selection.version===displayedVersion?selection.value:displayedStatus;
+ const setSelected=(value:OrderStatus)=>setSelection({id,version:displayedVersion,value});
 
  useEffect(()=>{
   if(!open)return;
@@ -80,18 +87,18 @@ export function StatusForm({id,version,status,onOptimisticStatus,totalVnd,paidVn
   window.dispatchEvent(new CustomEvent(openMenuEvent,{detail:formId}));
   setOpen(true);
  };
- if(status==="cancelled")return <StatusBadge status={status}/>;
+ if(displayedStatus==="cancelled")return <div><StatusBadge status={displayedStatus}/>{state.error&&<p role="alert" className="mt-2 text-xs leading-5 text-red-800">{state.error}</p>}</div>;
  return <>
   <form id={formId} action={action} aria-busy={pending||fullPaymentPending} className="block w-full min-w-0 max-w-full space-y-2" onSubmit={()=>setOpen(false)}>
-   <input type="hidden" name="id" value={id}/><input type="hidden" name="version" value={version}/><input type="hidden" name="status" value={selected}/>
+   <input type="hidden" name="id" value={id}/><input type="hidden" name="version" value={displayedVersion}/><input type="hidden" name="status" value={selected}/>
    <button ref={triggerRef} type="button" aria-haspopup="true" aria-expanded={open} aria-controls={open?`${formId}-menu`:undefined} onClick={toggle} disabled={pending} className="block max-w-full rounded-full text-left focus-visible:outline-2 focus-visible:outline-primary">
-    <StatusBadge status={status}/>
+    <StatusBadge status={displayedStatus}/>
    </button>
-   {selected!==status&&<>
+   {selected!==displayedStatus&&<>
     <label className="block min-w-0 text-xs">{selected==="cancelled"?"Lý do hủy (bắt buộc)":"Ghi chú thay đổi"}<input name="reason" className="field mt-1 w-full min-w-0 max-w-full" disabled={pending} required={selected==="cancelled"} minLength={selected==="cancelled"?3:0} maxLength={1000}/></label>
     {selected==="cancelled"&&<label className="flex min-w-0 gap-2 text-xs leading-5"><input type="checkbox" name="confirmed" required disabled={pending}/>Tôi xác nhận hủy đơn; không tự hoàn tiền.</label>}
     {selected==="cancelled"&&<Button type="button" variant="outline" size="sm" className="w-full min-w-0 max-w-full whitespace-normal" disabled={pending} onClick={()=>setSelected(status)}>Bỏ hủy</Button>}
-    <Button size="sm" className="w-full min-w-0 max-w-full whitespace-normal" disabled={pending}>{pending?"Đang lưu…":selected==="cancelled"?"Xác nhận hủy":"Lưu trạng thái"}</Button>
+    <Button size="sm" className="w-full min-w-0 max-w-full whitespace-normal" disabled={pending||fullPaymentPending}>{pending?"Đang lưu…":selected==="cancelled"?"Xác nhận hủy":"Lưu trạng thái"}</Button>
    </>}
    {pending&&<p role="status" className="text-xs text-stone-600">Đang lưu vào hệ thống…</p>}
    {state.error&&<p role="alert" className="text-xs leading-5 text-red-800">{state.error}</p>}
@@ -100,7 +107,7 @@ export function StatusForm({id,version,status,onOptimisticStatus,totalVnd,paidVn
   </form>
   {open&&typeof document!=="undefined"&&createPortal(
    <div ref={menuRef} id={`${formId}-menu`} role="group" aria-label="Thay đổi trạng thái đơn hàng" className="fixed z-[100] overflow-y-auto rounded-xl border border-stone-200 bg-white p-2 shadow-xl" style={{left:position?.left??0,top:position?.top??0,width:position?.width??288,maxHeight:position?.maxHeight??"calc(100dvh - 1rem)",visibility:position?"visible":"hidden"}}>
-    {statuses.map(option=><button key={option} type="button" disabled={pending||option===status} onClick={()=>{setSelected(option);setOpen(false);}} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none disabled:cursor-default disabled:font-semibold disabled:text-stone-500">{statusLabels[option]}</button>)}
+    {statuses.map(option=><button key={option} type="button" disabled={pending||option===displayedStatus} onClick={()=>{setSelected(option);setOpen(false);}} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none disabled:cursor-default disabled:font-semibold disabled:text-stone-500">{statusLabels[option]}</button>)}
     <div className="my-1 border-t border-stone-100"/>
     <button type="button" disabled={pending} onClick={()=>{setSelected("cancelled");setOpen(false);}} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-red-800 hover:bg-red-50 focus-visible:bg-red-50 focus-visible:outline-none">Hủy đơn</button>
    </div>,document.body
